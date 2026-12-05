@@ -1,0 +1,43 @@
+name: ci
+
+# エンジン正本の検査。
+#   harness : tools/compilecheck の合成シナリオ (PMX が要る項目は CI では SKIP)
+#   sync    : Unity インポーター側の複製と SyncGuard で比較 (コメント・空白・BOM の差は許す)
+# Unity 側だけが変わった同期漏れも拾えるよう、毎日 1 回も回す。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 18 * * *'   # 03:00 JST
+  workflow_dispatch:
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: compilecheck
+        run: dotnet run -c Release --project tools/compilecheck
+
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: physics
+      - uses: actions/checkout@v4
+        with:
+          repository: masaka1024/mmd2gltf-unity-physics-importer
+          path: unity
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: SyncGuard (正本 ↔ Unity インポーター)
+        env:
+          MMD_ENGINE_COPIES: ${{ github.workspace }}/unity/Assets/MMD_Scripts/MmdPhysics
+          SYNCGUARD_STRICT: '1'
+        run: dotnet run -c Release --project physics/tools/syncguard
