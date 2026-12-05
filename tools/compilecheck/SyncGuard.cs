@@ -17,6 +17,7 @@
 //   使い方: 各ハーネスの Main 冒頭で `SyncGuard.RequireInSync();` を呼ぶ。
 //     env `SYNCGUARD=0` で無効化 (複製が手元に無い環境用)。
 //     複製が見つからない場合は **警告のみ** で通す (CI 等で片方しか無いことがある)。
+//     env `SYNCGUARD_STRICT=1` では、複製の場所が無い・比較 0 件も FAIL にする (CI 用。tools/syncguard)。
 // ===========================================================================
 using System;
 using System.Collections.Generic;
@@ -90,14 +91,23 @@ public static class SyncGuard
     public static void RequireInSync()
     {
         if (Environment.GetEnvironmentVariable("SYNCGUARD") == "0") return;
+        bool strict = Environment.GetEnvironmentVariable("SYNCGUARD_STRICT") == "1";
         string master = FindMaster();
-        if (master == null) { Console.Error.WriteLine("[SyncGuard] 正本が見つからない。検査を飛ばす。"); return; }
+        if (master == null)
+        {
+            if (strict) throw new InvalidOperationException("[SyncGuard] 正本 (Assets/MmdPhysics) が見つからない。");
+            Console.Error.WriteLine("[SyncGuard] 正本が見つからない。検査を飛ばす。"); return;
+        }
 
         var problems = new List<string>();
         int compared = 0;
         foreach (var copy in CopyRoots)
         {
-            if (!Directory.Exists(copy)) continue;
+            if (!Directory.Exists(copy))
+            {
+                if (strict) problems.Add($"複製の場所 {copy} が無い");
+                continue;
+            }
             foreach (var f in Directory.GetFiles(master, "*.cs", SearchOption.AllDirectories))
             {
                 string rel = Path.GetRelativePath(master, f);
@@ -111,7 +121,11 @@ public static class SyncGuard
                     problems.Add($"{rel} が {copy} と一致しない");
             }
         }
-        if (compared == 0) { Console.Error.WriteLine("[SyncGuard] 複製が手元に無い。検査を飛ばす。"); return; }
+        if (compared == 0 && problems.Count == 0)
+        {
+            if (strict) throw new InvalidOperationException("[SyncGuard] 比較したファイルが 0 件 (MMD_ENGINE_COPIES を確認)。");
+            Console.Error.WriteLine("[SyncGuard] 複製が手元に無い。検査を飛ばす。"); return;
+        }
         if (problems.Count > 0)
         {
             var msg = new StringBuilder();
