@@ -1,5 +1,7 @@
 # Unity Bullet 互換 物理エンジン (MMD/PMX 物理)
 
+**日本語** | [English](README.en.md)
+
 <!-- mmd2gltf-ecosystem:start -->
 > **mmd2gltf エコシステム** — MMD モデル(PMX/VMD)を一度 `.glb` に変換すれば、**Unity・Unreal Engine 5・Blender** のどれにも、物理(揺れ物)と材質(トゥーン/スフィア)つきでそのまま持ち込めます。glTF で表現できない MMD 固有データは `extras.mmd` に元の値のまま残り、各インポーターがそれを読んでエンジン側で再構築します。
 >
@@ -69,6 +71,7 @@ PmxEditor (極北P) の **PMX 2.1 仕様** に記述された物理演算を、*
 上表の数値も モデルA 1 モデルだけの、しかも直近の修正より前の実測です。
 
 設計判断と「試して失敗した記録」は [docs/DESIGN.md](docs/DESIGN.md) を参照してください。
+他の実装者向けに要点をまとめたものは [docs/IMPLEMENTERS_NOTES.md](docs/IMPLEMENTERS_NOTES.md) にあります。
 
 ### 検証カバレッジについて (重要)
 
