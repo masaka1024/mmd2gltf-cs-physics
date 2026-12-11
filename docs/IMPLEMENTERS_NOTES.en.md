@@ -150,13 +150,3 @@ is in the "two-layer classification" section of DESIGN.md.
   further into the body.
 - The README states that "the fine sway at rest is larger than in MMD".
 - Motors for ConeTwist / Slider / Hinge, and SoftBody, are not supported.
-
-## 8. Relationship to the standard glTF extensions
-
-A rigid-body physics extension for glTF, `KHR_physics_rigid_bodies`, has been proposed (not yet ratified as
-of late 2026). What an extension of this kind defines is **how rigid bodies and joints are written as data**;
-**how they are solved** is left to the engine. With the same data, a different way of solving gives different motion.
-
-mmd2gltf keeps the original PMX values as they are in `extras.mmd`, and this engine is bundled with each
-importer, so that the data and the solver travel together. Because the original values are kept, converting
-them into the form of a standard extension remains possible later.
