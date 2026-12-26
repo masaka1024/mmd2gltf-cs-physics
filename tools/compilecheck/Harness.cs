@@ -43,6 +43,8 @@ static class Harness
         KinematicInterpRegression();
         KinematicDrivePathUnification();
         CollisionPairCacheRegression();
+        ManifoldRefreshSignRegression();
+        BoxRestHeightRegression();
 
         Console.WriteLine(_fails == 0 ? "\n=== 全 PASS ===" : $"\n=== {_fails} 件 FAIL ===");
         return _fails == 0 ? 0 : 1;
@@ -252,6 +254,71 @@ static class Harness
             float vx = k.LinearVelocity.x;
             Check($"Kinematic補間 (FTS=1/{1f / fts:F0} Sub{sub}) 残存velx≈30", Math.Abs(vx - 30f) < 1e-2f, $"velx={vx:F3} x={k.WorldTransform.Origin.x:F3}");
         }
+    }
+
+    // ---- 接触点の再計算 (Refresh) の符号回帰 (Issue #4) ----
+    // 法線は A→B、Distance は「すき間 = 正 / 重なり = 負」。姿勢を動かさずに Refresh を呼んだら、
+    // ナローフェーズが出した Distance と同じ値に戻るはず。以前は btPersistentManifold の式を
+    // 法線 B→A の約束のまま写していて、符号が逆になっていた。
+    static void ManifoldRefreshSignRegression()
+    {
+        bool saved = PersistentManifold.BulletManifoldPoints;
+        try
+        {
+            foreach (bool bullet in new[] { true, false })
+            {
+                PersistentManifold.BulletManifoldPoints = bullet;
+                string path = bullet ? "Bullet式" : "旧式";
+                foreach (float gap in new[] { 0.004f, -0.004f })
+                {
+                    string kind = gap > 0 ? "すき間" : "重なり";
+                    var sph = new SphereShape(1f);
+                    var box = new BoxShape(new Vec3(1, 1, 1));
+                    var cap = new CapsuleShape(1f, 1f);   // 軸は Y。x 方向の表面までは 1
+                    RefreshSign($"球×球 {kind} {path}", sph, sph, gap);
+                    RefreshSign($"球×箱 {kind} {path}", sph, box, gap);
+                    RefreshSign($"箱×球 {kind} {path}", box, sph, gap);
+                    RefreshSign($"球×カプセル {kind} {path}", sph, cap, gap);
+                    RefreshSign($"カプセル×球 {kind} {path}", cap, sph, gap);
+                    RefreshSign($"カプセル×カプセル {kind} {path}", cap, cap, gap);
+                    RefreshSign($"カプセル×箱 {kind} {path}", cap, box, gap);
+                    RefreshSign($"箱×カプセル {kind} {path}", box, cap, gap);
+                    if (gap < 0) RefreshSign($"箱×箱 {kind} {path}", box, box, gap, 0.3f);   // GJK+EPA は重なりだけ返す
+                }
+            }
+        }
+        finally { PersistentManifold.BulletManifoldPoints = saved; }
+    }
+
+    // どの形状も x 方向の半径が 1 なので、中心を 2+gap 離すと表面の距離が gap になる。
+    // offset: 箱×箱は面がぴったり揃うと GJK が 0 点を返す (符号とは別の話) ので、横へずらす。
+    static void RefreshSign(string name, CollisionShape sa, CollisionShape sb, float gap, float offset = 0f)
+    {
+        var a = Dyn(sa, 1, Vec3.Zero);
+        var b = Dyn(sb, 1, new Vec3(2f + gap, offset, offset * 0.7f));
+        var found = new List<ContactPoint>();
+        GjkEpa.Detect(a, b, found);
+        var m = new PersistentManifold(a, b);
+        foreach (var cp in found) m.AddPoint(cp);
+        int before = m.Points.Count;
+        m.Refresh();
+        bool ok = before > 0 && m.Points.Count == before
+               && m.Points.All(cp => Math.Abs(cp.Distance - gap) < 1e-4f);
+        Check($"Refresh の符号 ({name})", ok,
+            $"点数={before}→{m.Points.Count} 期待={gap:F4} 実際=[{string.Join(", ", m.Points.Select(cp => cp.Distance.ToString("F4")))}]");
+    }
+
+    // ---- 床に置いた箱の高さ (Issue #4) ----
+    // 半分の高さ 0.3 の箱は、中心が 0.300 で止まるはず。Refresh の符号が逆だと、残した角の点が
+    // 「離れた」と扱われて支えを失い、この条件 (1/30秒・4分割) で 0.227 まで沈んでいた。
+    static void BoxRestHeightRegression()
+    {
+        var w = Cfg(new PhysicsWorld { Gravity = new Vec3(0, -98f, 0), FixedTimeStep = 1f / 30f, SubSteps = 4 });
+        w.AddBody(Kin(new BoxShape(new Vec3(20, 1, 20)), new Vec3(0, -1, 0)));
+        var b = Dyn(new BoxShape(new Vec3(1f, 0.3f, 1f)), 1, new Vec3(0, 1, 0)); w.AddBody(b);
+        for (int i = 0; i < 300; i++) w.StepSimulation(1f / 30f);
+        float y = b.WorldTransform.Origin.y;
+        Check("床の箱の高さ (1/30秒・4分割 y≈0.300)", InRange(y, 0.298f, 0.302f), $"y={y:F4}");
     }
 
     // ---- PMX 検出 ----
