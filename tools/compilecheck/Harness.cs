@@ -309,16 +309,55 @@ static class Harness
     }
 
     // ---- 床に置いた箱の高さ (Issue #4) ----
-    // 半分の高さ 0.3 の箱は、中心が 0.300 で止まるはず。Refresh の符号が逆だと、残した角の点が
-    // 「離れた」と扱われて支えを失い、この条件 (1/30秒・4分割) で 0.227 まで沈んでいた。
+    // 箱は、床や下の箱の表面で止まるはず。次のどちらでも支えの角の点を失って沈む:
+    //   - Refresh の符号が逆 (平たい箱が 1/30秒・4分割で 0.227 まで沈んだ)
+    //   - SymmetricBreakingDistance = true (箱×箱は 1 ステップに 1 点しか見つからないので、
+    //     残りの角の点が「確認されなかった深い点」として捨てられる)
     static void BoxRestHeightRegression()
     {
-        var w = Cfg(new PhysicsWorld { Gravity = new Vec3(0, -98f, 0), FixedTimeStep = 1f / 30f, SubSteps = 4 });
-        w.AddBody(Kin(new BoxShape(new Vec3(20, 1, 20)), new Vec3(0, -1, 0)));
-        var b = Dyn(new BoxShape(new Vec3(1f, 0.3f, 1f)), 1, new Vec3(0, 1, 0)); w.AddBody(b);
-        for (int i = 0; i < 300; i++) w.StepSimulation(1f / 30f);
-        float y = b.WorldTransform.Origin.y;
-        Check("床の箱の高さ (1/30秒・4分割 y≈0.300)", InRange(y, 0.298f, 0.302f), $"y={y:F4}");
+        var flat = new Vec3(1f, 0.3f, 1f);
+        var cube = new Vec3(0.5f, 0.5f, 0.5f);
+
+        BoxRest("平たい箱", flat, 1f / 30f, 4, 0f, 1f);
+        BoxRest("平たい箱", flat, 1f / 30f, 2, 0f, 1f);
+        BoxRest("平たい箱", flat, 1f / 60f, 1, 0f, 1f);
+        BoxRest("立方体", cube, 1f / 30f, 4, 0f, 2f);
+        BoxRest("傾けて落とした箱", flat, 1f / 30f, 4, 0.35f, 1.6f);
+        BoxRest("箱の2段重ね", flat, 1f / 30f, 4, 0f, 0.5f, 1.4f);
+    }
+
+    // 箱を heights の高さから落として 20 秒動かし、最後の 5 秒間ずっと正しい高さにいるかを見る。
+    // (粗い刻みでは、着地の揺れが収まるまで 10 秒ほどかかる)
+    // 摩擦を付けるのは、0 (既定) だと重ねた箱が滑り落ち、沈みと区別できないため。
+    static void BoxRest(string name, Vec3 half, float dt, int sub, float tilt, params float[] heights)
+    {
+        var w = Cfg(new PhysicsWorld { Gravity = new Vec3(0, -98f, 0), FixedTimeStep = dt, SubSteps = sub });
+        var floor = Kin(new BoxShape(new Vec3(20, 1, 20)), new Vec3(0, -1, 0));
+        floor.Friction = 0.5f; w.AddBody(floor);
+        var boxes = new List<RigidBody>();
+        foreach (var h in heights)
+        {
+            var b = Dyn(new BoxShape(half), 1, new Vec3(0, h, 0));
+            b.Friction = 0.5f;
+            if (tilt != 0f)
+                b.WorldTransform = new RigidTransform(
+                    new Quat(0, 0, (float)Math.Sin(tilt / 2), (float)Math.Cos(tilt / 2)), b.WorldTransform.Origin);
+            w.AddBody(b); boxes.Add(b);
+        }
+
+        int steps = (int)Math.Round(20f / dt);
+        float worst = 0f;
+        for (int i = 0; i < steps; i++)
+        {
+            w.StepSimulation(dt);
+            if (i < steps * 3 / 4) continue;
+            for (int k = 0; k < boxes.Count; k++)
+            {
+                float err = Math.Abs(boxes[k].WorldTransform.Origin.y - half.y * (2 * k + 1));
+                worst = float.IsNaN(err) ? float.PositiveInfinity : Math.Max(worst, err);
+            }
+        }
+        Check($"床の箱の高さ ({name} 1/{Math.Round(1f / dt)}秒・{sub}分割)", worst < 0.002f, $"ずれの最大={worst:F4} (<0.002)");
     }
 
     // ---- PMX 検出 ----

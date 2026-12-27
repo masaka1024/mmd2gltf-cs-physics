@@ -1027,7 +1027,7 @@ static class RestOsc
         Check("CRHS", "0");
         Check("CMAN", "0");
         Check("LIMGATE", "0");
-        Check("SYMDIST", "0");
+        Check("SYMDIST", "1");   // ★既定が OFF になったので ON 側で検査
         // ★CMARGIN はここでは検査しない。**無反応が正常**と確定しているため (タスク38)。
         //   PMX のスカート(箱)×脚(カプセル)は解析解で解くので Margin を読まず、
         //   箱×箱 は同一グループが当たり判定マスクで弾かれてペアが立たない。
